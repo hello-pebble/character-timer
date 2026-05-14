@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#1a1a2e; font-family:-apple-system,sans-serif; overflow:hidden; min-height:100vh; }
+
+.screen {
+  position:fixed; inset:0; background:#0f0f1a;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px;
+  z-index:100;
+}
+.screen h1 { color:#e8e8f0; font-size:22px; font-weight:500; }
+.screen h2 { color:#e8e8f0; font-size:18px; font-weight:500; }
+.screen p  { color:#7070a0; font-size:13px; text-align:center; line-height:1.7; }
+
+.text-input {
+  background:#1e1e30; border:1.5px solid #2e2e44; border-radius:12px;
+  color:#e8e8f0; font-size:15px; padding:12px 16px; width:260px; outline:none;
+  transition:border-color .2s;
+}
+.text-input:focus { border-color:#7c6ff7; }
+.primary-btn {
+  background:#7c6ff7; color:#fff; border:none; border-radius:12px;
+  padding:12px 40px; font-size:15px; font-weight:500; cursor:pointer;
+  transition:background .2s;
+}
+.primary-btn:hover { background:#6a5de0; }
+.ghost-btn {
+  background:transparent; border:1.5px solid #7c6ff7; color:#c8c0f8;
+  border-radius:12px; padding:10px 32px; font-size:14px; cursor:pointer;
+  transition:background .2s;
+}
+.ghost-btn:hover { background:rgba(124,111,247,.15); }
+
+/* 탭 */
+.room-tabs { display:flex; gap:8px; }
+.tab-btn {
+  background:#1e1e30; border:1.5px solid #2e2e44; border-radius:10px;
+  color:#a0a0c0; font-size:13px; padding:8px 20px; cursor:pointer; transition:all .2s;
+}
+.tab-btn.active { border-color:#7c6ff7; color:#c8c0f8; background:#22203a; }
+
+/* 인원 선택 */
+.capacity-row { display:flex; gap:8px; }
+.cap-btn {
+  background:#1e1e30; border:1.5px solid #2e2e44; border-radius:10px;
+  color:#a0a0c0; font-size:14px; font-weight:500; width:44px; height:44px;
+  cursor:pointer; transition:all .2s; display:flex; align-items:center; justify-content:center;
+}
+.cap-btn:hover { border-color:#7c6ff7; }
+.cap-btn.active { border-color:#7c6ff7; color:#c8c0f8; background:#22203a; }
+.cap-label { color:#7070a0; font-size:12px; text-align:center; }
+
+/* 방 코드 박스 */
+.room-code-box {
+  background:#1e1e30; border:1.5px solid #7c6ff7; border-radius:16px;
+  padding:16px 28px; text-align:center;
+}
+.room-code-box .label { color:#a0a0c0; font-size:11px; margin-bottom:6px; }
+.room-code-box .code { color:#c8c0f8; font-size:30px; font-weight:700; letter-spacing:6px; font-family:monospace; }
+.error-msg { color:#f07070; font-size:13px; min-height:18px; }
+
+/* 배경 */
+#desktop-bg {
+  position:fixed; inset:0; z-index:0;
+  background:linear-gradient(135deg,#0d0d1a 0%,#141428 50%,#0a0a18 100%);
+}
+.bg-icon { position:absolute; display:flex; flex-direction:column; align-items:center; gap:6px; }
+.bg-icon-img { width:44px; height:44px; background:rgba(255,255,255,.05); border-radius:12px; border:1px solid rgba(255,255,255,.08); display:flex; align-items:center; justify-content:center; font-size:22px; }
+.bg-icon-label { color:rgba(255,255,255,.4); font-size:11px; }
+
+/* 내 위젯 */
+#widget {
+  position:fixed; bottom:40px; left:40px;
+  background:transparent; width:120px;
+  cursor:move; user-select:none; z-index:200;
+}
+.speech-bubble {
+  background:rgba(124,111,247,.15); border:1px solid rgba(124,111,247,.3);
+  border-radius:12px; padding:5px 10px; text-align:center;
+  color:#c8c0f8; font-size:11px; font-weight:500;
+  position:relative; margin-bottom:10px;
+  min-height:26px; display:flex; align-items:center; justify-content:center;
+}
+.speech-bubble::after {
+  content:''; position:absolute; bottom:-7px; left:50%; transform:translateX(-50%);
+  border:4px solid transparent; border-top-color:rgba(124,111,247,.3);
+}
+#status-display { outline:none; }
+.char-area { display:flex; justify-content:center; margin:6px 0 0; position:relative; }
+#char-canvas { image-rendering:pixelated; cursor:pointer; }
+#close-btn {
+  position:absolute; top:-10px; left:50%; transform:translateX(-50%);
+  background:rgba(240,80,80,.9); color:#fff; border:none; border-radius:50%;
+  width:20px; height:20px; font-size:11px; font-weight:700; cursor:pointer;
+  display:none; align-items:center; justify-content:center;
+  box-shadow:0 2px 8px rgba(240,80,80,.5); z-index:10;
+}
+#close-btn.visible { display:flex; }
+.timer-display {
+  text-align:center; font-size:20px; font-weight:700; letter-spacing:2px;
+  color:#e8e8f0; font-variant-numeric:tabular-nums;
+  font-family:'Courier New',monospace; cursor:pointer; padding:6px 0; border-radius:8px;
+  transition:color .15s, background .15s;
+}
+.timer-display:hover { color:#c8c0f8; background:rgba(124,111,247,.12); }
+.timer-display.paused { color:#888; }
+
+/* 친구 위젯 */
+#friends-container {
+  position:fixed; bottom:40px; left:180px;
+  display:flex; gap:12px; align-items:flex-end; z-index:199;
+}
+.friend-widget { display:flex; flex-direction:column; align-items:center; opacity:.88; }
+.friend-bubble {
+  background:rgba(80,80,120,.2); border:1px solid rgba(120,120,200,.25);
+  border-radius:10px; padding:4px 8px; text-align:center;
+  color:#a0a0c8; font-size:10px; font-weight:500;
+  position:relative; margin-bottom:8px; max-width:90px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.friend-bubble::after {
+  content:''; position:absolute; bottom:-6px; left:50%; transform:translateX(-50%);
+  border:3px solid transparent; border-top-color:rgba(120,120,200,.25);
+}
+.friend-name { color:#7070a0; font-size:9px; margin-top:4px; text-align:center; }
+.friend-timer { color:#6060a0; font-size:11px; font-family:monospace; letter-spacing:1px; text-align:center; margin-top:2px; }
+.friend-timer.paused { color:#444; }
+
+/* 방 코드 배지 */
+#room-badge {
+  position:fixed; top:16px; left:50%; transform:translateX(-50%);
+  background:rgba(124,111,247,.15); border:1px solid rgba(124,111,247,.3);
+  border-radius:20px; padding:6px 16px; color:#a0a0c8; font-size:11px;
+  z-index:300; display:none; gap:8px; align-items:center;
+}
+#room-badge .badge-code { color:#c8c0f8; font-weight:700; letter-spacing:3px; font-family:monospace; }
+
+/* 종료 화면 */
+#done-screen {
+  position:fixed; inset:0; background:#0f0f1a;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; z-index:300;
+}
+.done-time { color:#7c6ff7; font-size:48px; font-weight:700; font-family:monospace; letter-spacing:4px; }
+#done-screen p { color:#a0a0c0; font-size:15px; }
+
+/* 캐릭터 배정 애니 */
+.char-reveal {
+  display:flex; flex-direction:column; align-items:center; gap:14px;
+}
+.char-reveal .reveal-label { color:#7070a0; font-size:12px; }
+.char-reveal .reveal-name { color:#c8c0f8; font-size:18px; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="room-badge"><span>방 코드</span><span class="badge-code" id="badge-code"></span></div>
+
+<script>
+const SERVER_URL = 'http://localhost:3000';
+
+// ── 다양한 캐릭터 12종 (외형 차별화) ──
+const CHARS = [
+  { id:'cat',      name:'고양이',   body:'#f5c842', ear:'#f5a500', eye:'#2a2a2a', blush:'#f0a0a0', tail:true  },
+  { id:'dog',      name:'강아지',   body:'#d4956a', ear:'#b87040', eye:'#3a2010', blush:'#e8a090', tail:false },
+  { id:'rabbit',   name:'토끼',     body:'#f0f0f0', ear:'#f5c0c0', eye:'#ff6090', blush:'#ffb0c0', tail:true  },
+  { id:'chick',    name:'병아리',   body:'#ffdd44', ear:'#ffbb00', eye:'#1a1a1a', blush:'#ffaa88', tail:false },
+  { id:'bear',     name:'곰',       body:'#8b6044', ear:'#6b4024', eye:'#1a0a00', blush:'#b07060', tail:false },
+  { id:'fox',      name:'여우',     body:'#e8732a', ear:'#c45010', eye:'#2a1a00', blush:'#f09060', tail:true  },
+  { id:'penguin',  name:'펭귄',     body:'#2a2a3a', ear:'#1a1a2a', eye:'#4488ff', blush:'#ff8888', tail:false },
+  { id:'frog',     name:'개구리',   body:'#4caf50', ear:'#388e3c', eye:'#1a3a1a', blush:'#a5d6a7', tail:false },
+  { id:'hamster',  name:'햄스터',   body:'#f5deb3', ear:'#e8b080', eye:'#5a2010', blush:'#f4a0a0', tail:false },
+  { id:'panda',    name:'판다',     body:'#f5f5f5', ear:'#222222', eye:'#111111', blush:'#ffb0b0', tail:false },
+  { id:'koala',    name:'코알라',   body:'#9e9e9e', ear:'#757575', eye:'#212121', blush:'#ce93d8', tail:false },
+  { id:'deer',     name:'사슴',     body:'#c49a6c', ear:'#a0724a', eye:'#2a1a00', blush:'#e8a090', tail:false },
+];
+
+let st = freshState();
+let socket = null;
+let friends = {};
+let friendTimers = {};
+
+function freshState() {
+  return {
+    selectedChar:null, nickname:'', statusText:'', seconds:0,
+    running:false, timerInterval:null, animFrame:null,
+    blinkTimer:0, armAngle:0, armDir:1, dragMoved:false, roomCode:null
+  };
+}
+
+// ── 픽셀 드로잉 ──
+function drawChar(ctx, ch, size, mode, blink, arm) {
+  ctx.clearRect(0,0,size,size);
+  const s = size/16;
+
+  // 귀 (캐릭터별 차별화)
+  if (ch.id==='rabbit') {
+    ctx.fillStyle=ch.ear; ctx.fillRect(4*s,0,2*s,6*s); ctx.fillRect(10*s,0,2*s,6*s);
+    ctx.fillStyle=ch.blush; ctx.fillRect(5*s,s,s,4*s); ctx.fillRect(11*s,s,s,4*s);
+  } else if (ch.id==='cat'||ch.id==='fox') {
+    ctx.fillStyle=ch.ear; ctx.fillRect(3*s,s,3*s,3*s); ctx.fillRect(10*s,s,3*s,3*s);
+  } else if (ch.id==='chick') {
+    ctx.fillStyle=ch.ear; ctx.fillRect(7*s,0,2*s,2*s); // 볏
+  } else if (ch.id==='deer') {
+    // 뿔
+    ctx.fillStyle=ch.ear;
+    ctx.fillRect(4*s,0,s,4*s); ctx.fillRect(3*s,0,s,2*s);
+    ctx.fillRect(11*s,0,s,4*s); ctx.fillRect(12*s,0,s,2*s);
+  } else if (ch.id==='penguin') {
+    // 귀 없음 - 흰 배
+    ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.ellipse(8*s,9*s,3*s,4*s,0,0,Math.PI*2); ctx.fill();
+  } else {
+    ctx.fillStyle=ch.ear; ctx.fillRect(4*s,2*s,2*s,2*s); ctx.fillRect(10*s,2*s,2*s,2*s);
+  }
+
+  // 몸체
+  ctx.fillStyle=ch.body; ctx.beginPath(); ctx.roundRect(3*s,3*s,10*s,10*s,3*s); ctx.fill();
+
+  // 눈 (캐릭터별)
+  const eyeY=blink?8*s:7*s, eyeH=blink?s:2*s;
+  if (ch.id==='frog') {
+    // 개구리: 위로 튀어나온 눈
+    ctx.fillStyle='#c8e6c9';
+    ctx.beginPath(); ctx.arc(5.5*s,6*s,1.5*s,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(10.5*s,6*s,1.5*s,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=ch.eye; ctx.fillRect(5*s,eyeY-.5*s,s,eyeH); ctx.fillRect(10*s,eyeY-.5*s,s,eyeH);
+  } else {
+    ctx.fillStyle=ch.eye; ctx.fillRect(5*s,eyeY,2*s,eyeH); ctx.fillRect(9*s,eyeY,2*s,eyeH);
+    if(!blink){ctx.fillStyle='rgba(255,255,255,.7)';ctx.fillRect(6*s,7*s,s,s);ctx.fillRect(10*s,7*s,s,s);}
+  }
+
+  // 판다 눈 테두리
+  if (ch.id==='panda') {
+    ctx.fillStyle='#222'; ctx.fillRect(4*s,6.5*s,3*s,3*s);ctx.fillRect(9*s,6.5*s,3*s,3*s);
+    ctx.fillStyle='#f5f5f5'; ctx.fillRect(5*s,eyeY,2*s,eyeH); ctx.fillRect(10*s,eyeY,2*s,eyeH);
+    if(!blink){ctx.fillStyle='rgba(0,0,0,.9)';ctx.fillRect(5.5*s,7.5*s,s,s);ctx.fillRect(10.5*s,7.5*s,s,s);}
+  }
+
+  // 볼터치
+  ctx.fillStyle=ch.blush+'99'; ctx.fillRect(4*s,9*s,2*s,s); ctx.fillRect(10*s,9*s,2*s,s);
+
+  // 코/입
+  ctx.fillStyle=ch.eye; ctx.fillRect(7.5*s,10*s,s,.8*s);
+  if(mode==='focus'){ctx.fillRect(6*s,11*s,4*s,.8*s);}
+  else{ctx.beginPath();ctx.arc(8*s,11.5*s,1.5*s,0,Math.PI);ctx.fillStyle=ch.eye+'80';ctx.fill();}
+
+  // 팔
+  const ao=mode==='focus'?Math.sin(arm)*2*s:0;
+  ctx.fillStyle=ch.body;
+  ctx.fillRect(s,(8+ao/s)*s,2*s,3*s); ctx.fillRect(13*s,(8-ao/s)*s,2*s,3*s);
+
+  // 다리
+  ctx.fillStyle=ch.ear; ctx.fillRect(5*s,13*s,2.5*s,2*s); ctx.fillRect(8.5*s,13*s,2.5*s,2*s);
+
+  // 꼬리
+  if(ch.tail){
+    ctx.fillStyle=ch.id==='fox'?'#fff':ch.body;
+    ctx.beginPath(); ctx.arc(13.5*s,11*s,1.5*s,0,Math.PI*2); ctx.fill();
+  }
+}
+
+// ── 화면: 닉네임 ──
+function renderNicknameScreen() {
+  document.getElementById('app').innerHTML = `
+    <div class="screen">
+      <h1>캐릭터 타이머</h1>
+      <p>닉네임을 입력하면<br>캐릭터가 랜덤으로 배정돼요 🎲</p>
+      <input class="text-input" id="nick-input" placeholder="닉네임 입력" maxlength="10">
+      <button class="primary-btn" id="nick-next">다음</button>
+    </div>`;
+  const inp = document.getElementById('nick-input');
+  inp.focus();
+  const next = () => { st.nickname = inp.value.trim()||'익명'; renderRoomScreen(); };
+  document.getElementById('nick-next').onclick = next;
+  inp.addEventListener('keydown', e => { if(e.key==='Enter') next(); });
+}
+
+// ── 화면: 방 설정 ──
+function renderRoomScreen() {
+  document.getElementById('app').innerHTML = `
+    <div class="screen">
+      <h2>세션 설정</h2>
+      <div class="room-tabs">
+        <button class="tab-btn active" id="tab-create">방 만들기</button>
+        <button class="tab-btn" id="tab-join">코드로 입장</button>
+      </div>
+      <div id="room-panel"></div>
+      <div class="error-msg" id="room-error"></div>
+    </div>`;
+  document.getElementById('tab-create').onclick = () => {
+    document.getElementById('tab-create').classList.add('active');
+    document.getElementById('tab-join').classList.remove('active');
+    renderCreatePanel();
+  };
+  document.getElementById('tab-join').onclick = () => {
+    document.getElementById('tab-join').classList.add('active');
+    document.getElementById('tab-create').classList.remove('active');
+    renderJoinPanel();
+  };
+  renderCreatePanel();
+}
+
+let selectedCapacity = 3;
+
+function renderCreatePanel() {
+  document.getElementById('room-panel').innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+      <input class="text-input" id="status-input" placeholder="상태 메시지 (예: 공부 중)" maxlength="12">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+        <div class="cap-label">최대 인원 (본인 포함)</div>
+        <div class="capacity-row" id="cap-row"></div>
+      </div>
+      <button class="primary-btn" id="create-btn">방 만들고 시작</button>
+    </div>`;
+
+  // 인원 버튼 1~5
+  const row = document.getElementById('cap-row');
+  [1,2,3,4,5].forEach(n => {
+    const btn = document.createElement('button');
+    btn.className = 'cap-btn' + (n===selectedCapacity?' active':'');
+    btn.textContent = n;
+    btn.onclick = () => {
+      selectedCapacity = n;
+      document.querySelectorAll('.cap-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+    };
+    row.appendChild(btn);
+  });
+
+  document.getElementById('create-btn').onclick = () => {
+    st.statusText = document.getElementById('status-input').value.trim()||'집중 중';
+    connectAndCreate();
+  };
+  document.getElementById('status-input').addEventListener('keydown', e=>{
+    if(e.key==='Enter'){ st.statusText=document.getElementById('status-input').value.trim()||'집중 중'; connectAndCreate(); }
+  });
+}
+
+function renderJoinPanel() {
+  document.getElementById('room-panel').innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+      <input class="text-input" id="code-input" placeholder="방 코드 6자리" maxlength="6"
+        style="text-transform:uppercase;letter-spacing:4px;text-align:center;font-size:18px">
+      <input class="text-input" id="status-input2" placeholder="상태 메시지 (예: 공부 중)" maxlength="12">
+      <button class="primary-btn" id="join-btn">입장하기</button>
+    </div>`;
+  document.getElementById('join-btn').onclick = () => {
+    const code = document.getElementById('code-input').value.trim().toUpperCase();
+    st.statusText = document.getElementById('status-input2').value.trim()||'집중 중';
+    if(code.length<6){ showRoomError('6자리 코드를 입력해주세요.'); return; }
+    connectAndJoin(code);
+  };
+}
+
+function showRoomError(msg) {
+  const el = document.getElementById('room-error');
+  if(el) el.textContent = msg;
+}
+
+// ── 캐릭터 배정 연출 화면 ──
+function renderCharReveal(charId) {
+  const ch = CHARS.find(c=>c.id===charId)||CHARS[0];
+  st.selectedChar = ch;
+  document.getElementById('app').innerHTML = `
+    <div class="screen">
+      <div class="char-reveal">
+        <div class="reveal-label">배정된 캐릭터</div>
+        <canvas id="reveal-canvas" width="96" height="96" style="image-rendering:pixelated"></canvas>
+        <div class="reveal-name">${ch.name}</div>
+      </div>
+    </div>`;
+  drawChar(document.getElementById('reveal-canvas').getContext('2d'), ch, 96, 'focus', 0, 0);
+  setTimeout(() => startWidget(), 1200);
+}
+
+// ── Socket 연결 ──
+function connectSocket(cb) {
+  if(socket && socket.connected){ cb(); return; }
+  try {
+    socket = io(SERVER_URL, { transports:['websocket','polling'], timeout:4000 });
+    socket.on('connect', () => { setupSocketEvents(); cb(); });
+    socket.on('connect_error', () => showRoomError('서버에 연결할 수 없어요. 서버를 먼저 실행해주세요.'));
+  } catch(e) { showRoomError('Socket.io 로드 실패.'); }
+}
+
+function connectAndCreate() {
+  connectSocket(() => {
+    socket.emit('create-room', {
+      status: st.statusText,
+      nickname: st.nickname,
+      capacity: selectedCapacity   // 최대 입장 인원
+    });
+  });
+}
+
+function connectAndJoin(code) {
+  connectSocket(() => {
+    socket.emit('join-room', {
+      code,
+      status: st.statusText,
+      nickname: st.nickname
+    });
+  });
+}
+
+function setupSocketEvents() {
+  socket.off();
+  socket.on('connect', ()=>{});
+
+  // 방 생성 완료 — 서버가 캐릭터 배정해서 내려줌
+  socket.on('room-created', ({ code, assignedCharacter, members }) => {
+    st.roomCode = code;
+    Object.entries(members).forEach(([id,m])=>{ if(id!==socket.id) addFriend(id,m); });
+    showRoomBadge(code);
+    renderCharReveal(assignedCharacter);
+  });
+
+  // 방 입장 완료
+  socket.on('room-joined', ({ code, assignedCharacter, members }) => {
+    st.roomCode = code;
+    Object.entries(members).forEach(([id,m])=>{ if(id!==socket.id) addFriend(id,m); });
+    showRoomBadge(code);
+    renderCharReveal(assignedCharacter);
+  });
+
+  socket.on('join-error', msg => showRoomError(msg));
+  socket.on('member-joined', ({ id, ...m }) => addFriend(id, m));
+  socket.on('member-updated', ({ id, ...m }) => updateFriend(id, m));
+  socket.on('member-left', ({ id }) => removeFriend(id));
+}
+
+// ── 위젯 시작 ──
+function startWidget() {
+  document.getElementById('app').innerHTML = `
+    <div id="desktop-bg">
+      <div class="bg-icon" style="top:80px;left:80px"><div class="bg-icon-img">📁</div><div class="bg-icon-label">작업 폴더</div></div>
+      <div class="bg-icon" style="top:160px;left:80px"><div class="bg-icon-img">📄</div><div class="bg-icon-label">보고서.docx</div></div>
+    </div>
+    <div id="widget">
+      <div class="speech-bubble">
+        <span id="status-display" contenteditable="true" spellcheck="false">${st.statusText}</span>
+      </div>
+      <div class="char-area">
+        <button id="close-btn">✕</button>
+        <canvas id="char-canvas" width="64" height="64"></canvas>
+      </div>
+      <div class="timer-display paused" id="timer">00:00:00</div>
+    </div>
+    <div id="friends-container"></div>`;
+
+  document.getElementById('status-display').addEventListener('input', () => {
+    st.statusText = document.getElementById('status-display').textContent;
+    broadcastState();
+  });
+  initWidgetEvents();
+  startAnimation();
+  toggleTimer();
+}
+
+// ── 브로드캐스트 ──
+function broadcastState() {
+  if(!socket||!st.roomCode) return;
+  socket.emit('update-state', {
+    character: st.selectedChar.id,
+    status: st.statusText,
+    timerRunning: st.running
+  });
+}
+
+// ── 친구 위젯 ──
+function addFriend(id, m) {
+  friends[id] = { ...m, seconds:0 };
+  renderFriendsContainer();
+  if(m.timerRunning) startFriendTimer(id);
+}
+function updateFriend(id, m) {
+  if(!friends[id]) friends[id]={ seconds:0 };
+  Object.assign(friends[id], m);
+  if(m.timerRunning && !friendTimers[id]) startFriendTimer(id);
+  if(m.timerRunning===false && friendTimers[id]) stopFriendTimer(id);
+  renderFriendsContainer();
+}
+function removeFriend(id) {
+  stopFriendTimer(id); delete friends[id]; renderFriendsContainer();
+}
+function startFriendTimer(id) {
+  if(friendTimers[id]) return;
+  friendTimers[id] = setInterval(()=>{
+    if(friends[id]){ friends[id].seconds=(friends[id].seconds||0)+1;
+      const el=document.getElementById(`ft-${id}`);
+      if(el) el.textContent=formatTime(friends[id].seconds); }
+  },1000);
+}
+function stopFriendTimer(id) { clearInterval(friendTimers[id]); delete friendTimers[id]; }
+
+function renderFriendsContainer() {
+  const container = document.getElementById('friends-container');
+  if(!container) return;
+  container.innerHTML='';
+  Object.entries(friends).forEach(([id,m])=>{
+    const ch = CHARS.find(c=>c.id===m.character)||CHARS[0];
+    const div = document.createElement('div');
+    div.className='friend-widget';
+    div.innerHTML=`
+      <div class="friend-bubble">${m.status||'집중 중'}</div>
+      <canvas width="48" height="48" style="image-rendering:pixelated"></canvas>
+      <div class="friend-name">${m.nickname||'친구'}</div>
+      <div class="friend-timer${m.timerRunning?'':' paused'}" id="ft-${id}">${formatTime(m.seconds||0)}</div>`;
+    drawChar(div.querySelector('canvas').getContext('2d'), ch, 48, m.timerRunning?'focus':'idle', 0, 0);
+    container.appendChild(div);
+  });
+}
+
+// ── 방 코드 배지 ──
+function showRoomBadge(code) {
+  document.getElementById('badge-code').textContent = code;
+  document.getElementById('room-badge').style.display = 'flex';
+}
+
+// ── 위젯 이벤트 ──
+function initWidgetEvents() {
+  const closeBtn = document.getElementById('close-btn');
+  const charCanvas = document.getElementById('char-canvas');
+  document.getElementById('timer').onclick = toggleTimer;
+  charCanvas.addEventListener('click', ()=>{
+    if(st.dragMoved) return;
+    closeBtn.classList.toggle('visible');
+    clearTimeout(st.closeBtnTimer);
+    if(closeBtn.classList.contains('visible'))
+      st.closeBtnTimer=setTimeout(()=>closeBtn.classList.remove('visible'),3000);
+  });
+  closeBtn.addEventListener('mousedown', e=>e.stopPropagation());
+  closeBtn.onclick = stopTimer;
+
+  const widget = document.getElementById('widget');
+  let dragging=false, ox=0, oy=0, startX=0, startY=0;
+  [widget, charCanvas].forEach(el=>{
+    el.addEventListener('mousedown', e=>{
+      if(e.target.closest('[contenteditable]')||e.target.closest('button')) return;
+      dragging=true; st.dragMoved=false;
+      startX=e.clientX; startY=e.clientY;
+      ox=e.clientX-widget.getBoundingClientRect().left;
+      oy=e.clientY-widget.getBoundingClientRect().top;
+      widget.style.cursor='grabbing'; e.preventDefault();
+    });
+  });
+  document.addEventListener('mousemove', e=>{
+    if(!dragging) return;
+    if(Math.abs(e.clientX-startX)>3||Math.abs(e.clientY-startY)>3) st.dragMoved=true;
+    if(!st.dragMoved) return;
+    widget.style.left=(e.clientX-ox)+'px';
+    widget.style.top=(e.clientY-oy)+'px';
+    widget.style.right='auto';
+  });
+  document.addEventListener('mouseup',()=>{ dragging=false; widget.style.cursor='move'; setTimeout(()=>{st.dragMoved=false;},0); });
+}
+
+// ── 애니메이션 ──
+function startAnimation() {
+  function loop() {
+    const ch=st.selectedChar; if(!ch) return;
+    st.blinkTimer++;
+    if(st.running){ st.armAngle+=0.08*st.armDir; if(Math.abs(st.armAngle)>.8) st.armDir*=-1; }
+    else st.armAngle=0;
+    const blink=(st.blinkTimer%120>115)?1:0;
+    const cvs=document.getElementById('char-canvas');
+    if(cvs) drawChar(cvs.getContext('2d'),ch,64,st.running?'focus':'idle',blink,st.armAngle);
+    st.animFrame=requestAnimationFrame(loop);
+  }
+  st.animFrame=requestAnimationFrame(loop);
+}
+
+// ── 타이머 ──
+function pad(n){return String(n).padStart(2,'0');}
+function formatTime(s){return `${pad(Math.floor(s/3600))}:${pad(Math.floor((s%3600)/60))}:${pad(s%60)}`;}
+
+function toggleTimer() {
+  const el=document.getElementById('timer');
+  if(st.running){
+    clearInterval(st.timerInterval); st.timerInterval=null;
+    st.running=false; if(el) el.classList.add('paused');
+  } else {
+    st.timerInterval=setInterval(()=>{
+      st.seconds++;
+      const t=document.getElementById('timer');
+      if(t) t.textContent=formatTime(st.seconds);
+    },1000);
+    st.running=true; if(el) el.classList.remove('paused');
+  }
+  broadcastState();
+}
+
+function stopTimer() {
+  clearInterval(st.timerInterval); st.timerInterval=null;
+  cancelAnimationFrame(st.animFrame); st.animFrame=null;
+  Object.keys(friendTimers).forEach(stopFriendTimer);
+  if(socket) socket.disconnect();
+  st.running=false;
+  const finalTime=formatTime(st.seconds);
+  document.getElementById('room-badge').style.display='none';
+  document.getElementById('app').innerHTML=`
+    <div id="done-screen">
+      <div class="done-time">${finalTime}</div>
+      <p>오늘도 수고했어요!</p>
+      <button class="ghost-btn" id="restart-btn">다시 시작</button>
+    </div>`;
+  document.getElementById('restart-btn').onclick=resetAll;
+}
+
+function resetAll() {
+  clearInterval(st.timerInterval); cancelAnimationFrame(st.animFrame);
+  Object.keys(friendTimers).forEach(stopFriendTimer);
+  if(socket){ socket.disconnect(); socket=null; }
+  friends={}; friendTimers={}; st=freshState();
+  document.getElementById('room-badge').style.display='none';
+  renderNicknameScreen();
+}
+
+renderNicknameScreen();
+</script>
+</body>
+</html>
